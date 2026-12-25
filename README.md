@@ -125,6 +125,10 @@ ffmpeg -i badapple.mp4 -vf fps=15 img/output%06d.png
 Keep the `fps` here in line with `--fps` when you play. To pull the sound out of
 the same video: `ffmpeg -i badapple.mp4 -vn badapple.mp3`.
 
+**Frame requirements:** Source frames should have consistent dimensions. Numeric portions of filenames are sorted naturally, so names such as `frame1.png`, `frame2.png`, and `frame10.png` are processed in the expected order.
+
+The converter writes the NPZ archive to the exact path supplied through `--out`. The default output is `frames.npz`.
+
 ## Troubleshooting
 
 - **Garbled or flickering picture:** use Windows Terminal instead of the old

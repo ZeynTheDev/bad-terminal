@@ -1,56 +1,194 @@
+
 #!/usr/bin/env python3
 """Turn a folder of video frames into ONE compact file (frames.npz).
 
 Usage:
-    python convert.py                      # reads ./img/*.png -> frames.npz
+    python convert.py
     python convert.py --src img --width 240
-
-The frames are stored as grayscale at a fixed "master" size that keeps the
-video's own aspect ratio. main.py shrinks them to whatever the terminal needs
-at playback time, so you only run this once.
 """
+
 import argparse
 import glob
 import os
-import sys
+import re
 
 import numpy as np
 from PIL import Image
 
-BOX = getattr(Image, "Resampling", Image).BOX  # clean downscale, no ringing
+BOX = getattr(Image, "Resampling", Image).BOX
+
+
+def natural_sort_key(path):
+    """Generate a natural sorting key from a filename."""
+    parts = re.split(r"(\d+)", os.path.basename(path))
+
+    return tuple(
+        (1, int(part)) if part.isdigit() else (0, part.casefold())
+        for part in parts
+    )
+
+
+def positive_int(value):
+    """Argparse type: accept positive integers only."""
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(
+            "must be a positive integer"
+        )
+
+    if number <= 0:
+        raise argparse.ArgumentTypeError(
+            "must be greater than zero"
+        )
+
+    return number
+
+
+def convert_frames(files, width):
+    """Convert consistently sized source images into grayscale frames."""
+    if width <= 0:
+        raise ValueError("Frame width must be greater than zero.")
+
+    if not files:
+        raise ValueError("No input frames were provided.")
+
+    try:
+        with Image.open(files[0]) as first:
+            first.load()
+            source_size = first.size
+
+    except (OSError, ValueError) as exc:
+        raise ValueError(
+            f"Cannot read first frame '{files[0]}': {exc}"
+        ) from exc
+
+    source_width, source_height = source_size
+
+    output_width = min(width, source_width)
+    output_height = max(
+        1,
+        round(output_width * source_height / source_width)
+    )
+
+    frames = np.empty(
+        (len(files), output_height, output_width),
+        dtype=np.uint8
+    )
+
+    for index, path in enumerate(files):
+        try:
+            with Image.open(path) as image:
+                image.load()
+
+                if image.size != source_size:
+                    raise ValueError(
+                        f"Inconsistent frame dimensions in '{path}': "
+                        f"expected {source_size}, got {image.size}."
+                    )
+
+                grayscale = image.convert("L").resize(
+                    (output_width, output_height),
+                    BOX
+                )
+
+                frames[index] = np.asarray(
+                    grayscale,
+                    dtype=np.uint8
+                )
+
+        except OSError as exc:
+            raise ValueError(
+                f"Cannot read frame '{path}': {exc}"
+            ) from exc
+
+        if (index + 1) % 200 == 0 or index + 1 == len(files):
+            print(
+                f"\r{index + 1}/{len(files)} frames",
+                end="",
+                flush=True
+            )
+
+    print()
+    return frames
+
+
+def save_frames(output_path, frames):
+    """Save the frame archive at exactly the requested path."""
+    with open(output_path, "wb") as output_file:
+        np.savez_compressed(output_file, frames=frames)
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+
+    parser.add_argument(
+        "--src",
+        default="img",
+        help="folder with PNG frames (default: img)"
+    )
+
+    parser.add_argument(
+        "--pattern",
+        default="*.png",
+        help="glob pattern (default: *.png)"
+    )
+
+    parser.add_argument(
+        "--width",
+        type=positive_int,
+        default=192,
+        help="master width in pixels (default: 192)"
+    )
+
+    parser.add_argument(
+        "--out",
+        default="frames.npz",
+        help="output archive path (default: frames.npz)"
+    )
+
+    return parser
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--src", default="img", help="folder with the PNG frames (default: img)")
-    ap.add_argument("--pattern", default="*.png", help="glob pattern (default: *.png)")
-    ap.add_argument("--width", type=int, default=192,
-                    help="master width in pixels; wider = sharper on big terminals (default: 192)")
-    ap.add_argument("--out", default="frames.npz", help="output file (default: frames.npz)")
-    args = ap.parse_args()
+    parser = build_parser()
+    args = parser.parse_args()
 
-    # Zero-padded names (output000001.png ...) sort correctly as plain text.
-    files = sorted(glob.glob(os.path.join(args.src, args.pattern)))
+    files = sorted(
+        glob.glob(os.path.join(args.src, args.pattern)),
+        key=natural_sort_key
+    )
+
     if not files:
-        sys.exit(f"No frames found: {os.path.join(args.src, args.pattern)}")
+        parser.error(
+            f"No frames found: {os.path.join(args.src, args.pattern)}"
+        )
 
-    with Image.open(files[0]) as im:
-        w0, h0 = im.size
-    width = min(args.width, w0)
-    height = max(1, round(width * h0 / w0))
+    try:
+        frames = convert_frames(files, args.width)
 
-    frames = np.empty((len(files), height, width), dtype=np.uint8)
-    for k, path in enumerate(files):
-        with Image.open(path) as im:
-            frames[k] = np.asarray(im.convert("L").resize((width, height), BOX))
-        if (k + 1) % 200 == 0 or k + 1 == len(files):
-            print(f"\r{k + 1}/{len(files)} frames", end="", flush=True)
-    print()
+    except ValueError as exc:
+        parser.error(str(exc))
 
-    np.savez_compressed(args.out, frames=frames)
+    try:
+        save_frames(args.out, frames)
+
+    except OSError as exc:
+        parser.error(
+            f"Cannot write output archive '{args.out}': {exc}"
+        )
+
     size_mb = os.path.getsize(args.out) / 1e6
-    print(f"Saved {args.out}: {len(files)} frames of {width}x{height} ({size_mb:.1f} MB)")
+
+    print(
+        f"Saved {args.out}: "
+        f"{len(files)} frames of "
+        f"{frames.shape[2]}x{frames.shape[1]} "
+        f"({size_mb:.1f} MB)"
+    )
 
 
 if __name__ == "__main__":
