@@ -12,10 +12,12 @@ Run `python convert.py` once first to create frames.npz.
 Press Ctrl+C to quit. Resize the window while playing - it adapts.
 """
 import argparse
+import math
 import os
 import shutil
 import sys
 import time
+import zipfile
 
 import numpy as np
 from PIL import Image
@@ -25,8 +27,94 @@ import audio
 BOX = getattr(Image, "Resampling", Image).BOX
 RAMP = np.array(list(" .:-=+*#%@"))   # dark -> bright
 BLOCKS = np.array(list(" ▄▀█"))        # index = (top_pixel_on * 2) + bottom_pixel_on
-HERE = os.path.dirname(os.path.abspath(__file__))
 
+def finite_float(value):
+    """Argparse type: accept finite floating-point values."""
+    try:
+        number = float(value)
+
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(
+            "must be a valid number"
+        )
+
+    if not math.isfinite(number):
+        raise argparse.ArgumentTypeError(
+            "must be a finite number"
+        )
+
+    return number
+
+def positive_finite_float(value):
+    """Argparse type: accept positive finite floating-point values."""
+    number = finite_float(value)
+
+    if number <= 0:
+        raise argparse.ArgumentTypeError(
+            "must be greater than zero"
+        )
+
+    return number
+
+def load_frames(path):
+    """Load and validate the frame archive."""
+    if not os.path.isfile(path):
+        raise ValueError(
+            f"Frame data file not found or is not a regular file: {path}"
+        )
+
+    try:
+        archive = np.load(path, allow_pickle=False)
+
+    except (OSError, ValueError, EOFError, zipfile.BadZipFile) as exc:
+        raise ValueError(
+            f"Cannot read frame archive '{path}': {exc}"
+        ) from exc
+
+    if not isinstance(archive, np.lib.npyio.NpzFile):
+        raise ValueError(
+            f"Expected an NPZ frame archive, but received another "
+            f"NumPy file format: {path}"
+        )
+
+    if "frames" not in archive.files:
+        archive.close()
+
+        raise ValueError(
+            f"Frame archive '{path}' does not contain a 'frames' array."
+        )
+
+    try:
+        frames = np.array(
+            archive["frames"],
+            copy=True
+        )
+
+    except (OSError, ValueError, EOFError, zipfile.BadZipFile) as exc:
+        raise ValueError(
+            f"Cannot load the 'frames' array from '{path}': {exc}"
+        ) from exc
+
+    finally:
+        archive.close()
+
+    if frames.ndim != 3:
+        raise ValueError(
+            f"Invalid frame array dimensions: expected 3 dimensions "
+            f"(frames, height, width), got {frames.ndim}."
+        )
+
+    if any(dimension == 0 for dimension in frames.shape):
+        raise ValueError(
+            f"Frame archive contains an empty dimension: {frames.shape}."
+        )
+
+    if frames.dtype != np.uint8:
+        raise ValueError(
+            f"Invalid frame data type: expected uint8, got {frames.dtype}."
+        )
+
+    return frames
 
 def enable_ansi():
     """Make cmd / PowerShell understand ANSI escape codes (Windows 10+)."""
@@ -142,43 +230,109 @@ def play(frames, fps, mode, invert, cell_ratio, audio_path=None, offset=0.0):
     if problem:
         print(problem, file=sys.stderr)
 
+def build_parser():
+    ap = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+
+    ap.add_argument(
+        "--data",
+        default="frames.npz",
+        help="file made by convert.py"
+    )
+
+    ap.add_argument(
+        "--fps",
+        type=positive_finite_float,
+        default=15.0,
+        help="playback speed (default: 15)"
+    )
+
+    ap.add_argument(
+        "--mode",
+        choices=["ascii", "block"],
+        default="ascii"
+    )
+
+    ap.add_argument(
+        "--invert",
+        action="store_true",
+        help="swap light and dark"
+    )
+
+    ap.add_argument(
+        "--cell-ratio",
+        type=positive_finite_float,
+        default=2.0,
+        help="character height / width of your font (default: 2.0)"
+    )
+
+    ap.add_argument(
+        "--audio",
+        metavar="FILE",
+        help="sound file to play along"
+    )
+
+    ap.add_argument(
+        "--mute",
+        action="store_true",
+        help="never play sound"
+    )
+
+    ap.add_argument(
+        "--audio-offset",
+        type=finite_float,
+        default=0.0,
+        metavar="SEC",
+        help="delay the picture by SEC seconds if the sound is late"
+    )
+
+    return ap
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--data", default="frames.npz", help="file made by convert.py")
-    ap.add_argument("--fps", type=float, default=15.0, help="playback speed (default: 15)")
-    ap.add_argument("--mode", choices=["ascii", "block"], default="ascii")
-    ap.add_argument("--invert", action="store_true", help="swap light and dark")
-    ap.add_argument("--cell-ratio", type=float, default=2.0,
-                    help="character height / width of your font (default: 2.0)")
-    ap.add_argument("--audio", metavar="FILE",
-                    help="sound file to play along (default: badapple.mp3/.wav/... if present)")
-    ap.add_argument("--mute", action="store_true", help="never play sound")
-    ap.add_argument("--audio-offset", type=float, default=0.0, metavar="SEC",
-                    help="delay the picture by SEC seconds if the sound is late "
-                         "(negative: picture starts earlier). Try 0.2")
+    ap = build_parser()
     args = ap.parse_args()
 
-    if not os.path.exists(args.data):
-        sys.exit(f"{args.data} not found. Run `python convert.py` first.")
-    frames = np.load(args.data)["frames"]
+    try:
+        frames = load_frames(args.data)
+
+    except ValueError as exc:
+        ap.error(str(exc))
 
     audio_path = None
+
     if not args.mute:
         if args.audio:
             if not os.path.isfile(args.audio):
-                sys.exit(f"Audio file not found: {args.audio}")
+                ap.error(f"Audio file not found: {args.audio}")
+
             audio_path = args.audio
+
         else:
             audio_path = find_audio()
 
     if not (sys.stdout.encoding or "").lower().startswith("utf"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    enable_ansi()
-    play(frames, args.fps, args.mode, args.invert, args.cell_ratio,
-         audio_path, args.audio_offset)
+        sys.stdout.reconfigure(
+            encoding="utf-8",
+            errors="replace"
+        )
 
+    enable_ansi()
+
+    play(
+        frames,
+        args.fps,
+        args.mode,
+        args.invert,
+        args.cell_ratio,
+        audio_path,
+        args.audio_offset
+    )
+
+
+if __name__ == "__main__":
+    main()
 
 if __name__ == "__main__":
     main()
