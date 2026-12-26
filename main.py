@@ -197,7 +197,12 @@ def play(frames, fps, mode, invert, cell_ratio, audio_path=None, offset=0.0):
     stop_audio = None
     if audio_path:
         try:
-            stop_audio, _backend = audio.start(audio_path)
+            stop_audio, backend_name = audio.start(audio_path)
+
+            print(
+                f"Audio backend: {backend_name}",
+                file=sys.stderr
+            )
         except audio.AudioError as exc:
             print(f"Audio disabled: {exc}", file=sys.stderr)
             time.sleep(2.5)  # let the person read it before the screen switches

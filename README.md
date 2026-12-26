@@ -24,7 +24,7 @@ you have**, even if you resize it while it plays.
 ## Requirements
 
 - Python 3.8+
-- `pillow` and `numpy` (`pip install -r requirements.txt`)
+- `pillow`, `numpy`, and `pygame`  (`pip install -r requirements.txt`)
 - An interactive terminal that understands ANSI escape codes.
   Windows Terminal (the default on Windows 11) or any Linux/macOS/WSL
   terminal works well. Piping or redirecting video output is not supported.
@@ -90,18 +90,19 @@ The song and the frames belong to their creators (see [Credits](#credits)).
 They are included for a non-commercial hobby project only; if you are a rights
 holder and want them removed, please open an issue and they will be taken down.
 
-The player tries these in order and uses the first one that works, so you
-normally don't have to install anything:
+The player uses Pygame as its primary audio backend. If it cannot
+initialize or play the selected file, it tries available native or
+command-line alternatives.
 
 | Platform | Tried in this order |
 | --- | --- |
-| Windows | built-in Windows media API (mp3, wav), `ffplay`, `mpv`, VLC, `pygame` |
-| macOS | built-in `afplay`, `ffplay`, `mpv`, VLC, `pygame` |
-| Linux | `ffplay`, `mpv`, VLC, `mpg123`, `paplay`, `aplay`, `pygame` |
+| Windows | `pygame`, MCI, `ffplay`, `mpv`, VLC |
+| macOS | `pygame`, `afplay`, `ffplay`, `mpv`, VLC |
+| Linux | `pygame`, `ffplay`, `mpv`, VLC, `mpg123`, `paplay`, `aplay` |
 
-On Linux, `sudo apt install ffmpeg` is the easiest way to get a player.
-`pip install pygame` is a last-resort fallback that works anywhere. If no
-player works, the picture still plays and you get a message saying why.
+Pygame is installed through the project's Python requirements.
+FFmpeg and the other command-line players are optional alternatives,
+not mandatory dependencies.
 
 **Keeping sound and picture together.** Playback is clock-based, so they won't
 drift apart. Some players take 100-300 ms to start, though. If the sound
@@ -144,9 +145,11 @@ The converter writes the NPZ archive to the exact path supplied through `--out`.
 - **`frames.npz not found`:** run `python convert.py` first.
 - **Playback speed feels wrong:** set `--fps` to match how your frames were
   extracted.
-- **No sound / "Audio disabled":** read the message, it lists what was tried.
-  Install a player (`sudo apt install ffmpeg`, `brew install ffmpeg`, or
-  `winget install ffmpeg`) or use a `.wav`/`.mp3` file.
+- **No sound / "Audio disabled":** read the error message to see which
+  backends were attempted. Install project dependencies with
+  `python -m pip install -r requirements.txt` and verify that an audio
+  output device is available. Optional command-line alternatives include
+  FFmpeg/ffplay, MPV, and VLC.
 - **Sound starts after the picture:** try `--audio-offset 0.2` (or more).
 
 ## How it works
