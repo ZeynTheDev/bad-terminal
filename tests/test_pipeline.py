@@ -3,6 +3,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import os
+import main
+
+from unittest.mock import patch
+
 import numpy as np
 from PIL import Image
 
@@ -136,6 +141,23 @@ class ArgumentValidationTests(unittest.TestCase):
                 with self.assertRaises(argparse.ArgumentTypeError):
                     finite_float(value)
 
+class AudioDiscoveryTests(unittest.TestCase):
+
+    def test_find_audio_uses_script_directory(self):
+        expected = os.path.join(main.HERE, "badapple.mp3")
+
+        def is_expected_file(path):
+            return path == expected
+
+        with patch(
+            "main.os.getcwd",
+            return_value="/tmp/another-directory"
+        ):
+            with patch(
+                "main.os.path.isfile",
+                side_effect=is_expected_file
+            ):
+                self.assertEqual(main.find_audio(), expected)
 
 class FrameArchiveTests(unittest.TestCase):
 
