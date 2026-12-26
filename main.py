@@ -28,6 +28,8 @@ BOX = getattr(Image, "Resampling", Image).BOX
 RAMP = np.array(list(" .:-=+*#%@"))   # dark -> bright
 BLOCKS = np.array(list(" ▄▀█"))        # index = (top_pixel_on * 2) + bottom_pixel_on
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+
 def finite_float(value):
     """Argparse type: accept finite floating-point values."""
     try:
@@ -329,10 +331,6 @@ def main():
         audio_path,
         args.audio_offset
     )
-
-
-if __name__ == "__main__":
-    main()
 
 if __name__ == "__main__":
     main()
