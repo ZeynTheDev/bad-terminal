@@ -25,9 +25,9 @@ you have**, even if you resize it while it plays.
 
 - Python 3.8+
 - `pillow` and `numpy` (`pip install -r requirements.txt`)
-- A terminal that understands ANSI escape codes. **Windows Terminal** (the
-  default on Windows 11) or any Linux/macOS/WSL terminal works well. The old
-  standalone `cmd.exe` window is slow and may render poorly.
+- An interactive terminal that understands ANSI escape codes.
+  Windows Terminal (the default on Windows 11) or any Linux/macOS/WSL
+  terminal works well. Piping or redirecting video output is not supported.
 
 ## Quick start
 
@@ -107,6 +107,10 @@ player works, the picture still plays and you get a message saying why.
 drift apart. Some players take 100-300 ms to start, though. If the sound
 arrives late, delay the picture a little: `--audio-offset 0.2` (adjust until it
 feels right). Use `--fps` to match how your frames were extracted.
+
+Positive `--audio-offset` values delay the first video frame.
+Negative values start the video from a later frame to compensate for
+audio that starts late.
 
 **WSL:** Windows' built-in audio isn't reachable from inside WSL. Sound there
 needs a Linux player *and* working audio (WSLg on Windows 11 usually has it).

@@ -159,6 +159,12 @@ def fit(term_cols, term_rows, aspect, cell_ratio):
         rows = max(1, round(cols / (cell_ratio * aspect)))
     return max(1, cols), rows
 
+def frame_index_at(elapsed, fps):
+    """Return the frame index, or None before the scheduled start."""
+    if elapsed < 0:
+        return None
+
+    return int(elapsed * fps)
 
 def render(gray, cols, rows, mode, invert, term_cols, term_rows):
     """One grayscale frame (2D uint8) -> one text string, centered."""
@@ -202,10 +208,16 @@ def play(frames, fps, mode, invert, cell_ratio, audio_path=None, offset=0.0):
     try:
         out.write("\x1b[?1049h\x1b[?25l\x1b[2J")  # alternate screen, hide cursor, clear
         # offset > 0 delays the picture (use it when the sound is late).
-        t0 = time.perf_counter() + offset
+        start_time = time.perf_counter() + offset
+
         while True:
-            elapsed = time.perf_counter() - t0
-            i = max(0, int(elapsed * fps))  # clock decides the frame -> never drifts
+            elapsed = time.perf_counter() - start_time
+
+            i = frame_index_at(elapsed, fps)
+
+            if i is None:
+                time.sleep(min(-elapsed, 0.05))
+                continue  # clock decides the frame -> never drifts
             if i >= n:
                 break
             if i == last_i:                 # already shown, wait for the next one
@@ -225,12 +237,34 @@ def play(frames, fps, mode, invert, cell_ratio, audio_path=None, offset=0.0):
     except KeyboardInterrupt:
         pass
     finally:
-        if stop_audio:
-            problem = stop_audio()
-        out.write("\x1b[?25h\x1b[?1049l")   # show cursor, leave alternate screen
-        out.flush()
+        try:
+            if stop_audio:
+                try:
+                    problem = stop_audio()
+
+                except Exception as exc:
+                    problem = f"Audio cleanup failed: {exc}"
+
+        finally:
+            out.write("\x1b[?25h\x1b[?1049l")
+            out.flush()
     if problem:
         print(problem, file=sys.stderr)
+
+def require_interactive_terminal(stream):
+    """Ensure playback runs inside an interactive terminal."""
+    try:
+        is_interactive = stream.isatty()
+
+    except (AttributeError, OSError):
+        is_interactive = False
+
+    if not is_interactive:
+        raise ValueError(
+            "This program requires an interactive terminal. "
+            "Run it from a terminal emulator instead of piping "
+            "or redirecting its output."
+        )
 
 def build_parser():
     ap = argparse.ArgumentParser(
@@ -295,6 +329,12 @@ def build_parser():
 def main():
     ap = build_parser()
     args = ap.parse_args()
+
+    try:
+        require_interactive_terminal(sys.stdout)
+
+    except ValueError as exc:
+        ap.error(str(exc))
 
     try:
         frames = load_frames(args.data)
